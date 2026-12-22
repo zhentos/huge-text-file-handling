@@ -1,8 +1,0 @@
-{
-  "profiles": {
-    "SorterUtility": {
-      "commandName": "Project",
-      "commandLineArgs": "-in D:\\Projects\\hugeFileHandling\\HugeFilesHandling\\FileGeneratorUtility\\bin\\Debug\\net8.0\\testfile.txt -out D:\\Temp\\sorted.txt"
-    }
-  }
-}

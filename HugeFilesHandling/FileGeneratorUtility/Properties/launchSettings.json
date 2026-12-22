@@ -1,8 +1,0 @@
-{
-  "profiles": {
-    "FileGeneratorUtility": {
-      "commandName": "Project",
-      "commandLineArgs": "-ln 100000000 -f testfile.txt"
-    }
-  }
-}

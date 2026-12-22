@@ -31,39 +31,78 @@ When evaluating the completed task, we will first look at the result (correctnes
 generation / sorting and running time), and secondly, at how the candidate writes the code.
 Programming language: C#.
 
-Repository description.
+Solution
+--------
 
-The repository contains 2 programs: 
-1. Creates a text file with the specified name, location and with the specified number of lines.
-2. Sorts the input text file in the specified way and generates a new sorted file at the output.
+Three parts in `HugeFilesHandling`:
 
-Some test outputs for the test file 1.3 GB:
+- `FileGeneratorUtility` creates a test file of a given size.
+- `SorterUtility` sorts a file and can verify the result.
+- `Sorting.Core` holds the logic of both; `Sorting.Tests` tests it.
 
-![test file](test.png)
+## Usage
 
-How to video instruction link:
+Requires the .NET 8 SDK. Run from the `HugeFilesHandling` directory.
 
-https://www.loom.com/share/7b2a9ad8d8e54744b75f895606e4a047
+```
+dotnet run -c Release --project FileGeneratorUtility -- -f input.txt -size 10GB -p D:\Temp
+dotnet run -c Release --project SorterUtility -- -in D:\Temp\input.txt -out D:\Temp\sorted.txt -verify
+dotnet test -c Release
+```
 
-Solution:
+Generator options: `-seed <n>` (same seed, same file), `-strings <n>` (number of distinct String parts, default 10000).
 
-As we have some given inputs from the initial task so that input files can have the huge size (100 GB), it's obvious 
-we can't just read all file lines into RAM and manipulate it.
+Sorter options:
 
-To solve this task I decided to read input file data by some portions (chunks) and get the size of the chunk based on current PC available memory.
+| Option | Meaning | Default |
+|---|---|---|
+| `-tmp <dir>` | directory for temporary files | next to the result |
+| `-mem <size>` | memory budget, e.g. `8GB` | 60% of free RAM |
+| `-workers <n>` | sorting threads | CPU count, at most 8 |
+| `-merge-threads <n>` | merging threads | CPU count - 1, at most 8 |
+| `-verify` | check order and content of the result | off |
 
-Once we get chunk we order the data inside and create temporary file. Once all temporary files are created I use multi-way merge alghoritm
-which is combine all sorted temporary files into one final sorted out.
+Free disk space needed besides the input: about one input size for the temporary files and one for the result.
 
-Finaly I delete all the temporary files. 
+## Algorithm
 
-I've tested the solution on My local PC:
+External merge sort.
 
-System Manufacturer:       Gigabyte Technology Co., Ltd.
-System Model:              Z370 HD3P
-OS Name:                   Microsoft Windows 10 Pro
-Processor(s):              1 Processor(s) Installed.
-                           [01]: Intel64 Family 6 Model 158 Stepping 10 GenuineIntel ~3601 Mhz
-Total Physical Memory:     32,714 MB
+1. **Split.** One thread reads the input in large blocks; several workers sort them and save each as a sorted run.
+   The pool of buffers is fixed, so memory does not grow with the file size.
+2. **Merge.** All runs are merged with a loser tree (about log2(K) comparisons per line). Groups of runs are
+   pre-merged on separate threads. If there are too many runs for one pass, intermediate passes are made.
 
-The input *txt file ~1.3GB was handled in about 10 minutes which is not great but it is what it is :)
+Lines are never turned into .NET strings: parsing and comparison work directly on UTF-8 bytes, and each record keeps
+the first 8 bytes of its upper-cased text to settle most comparisons quickly.
+
+## Behaviour
+
+- Text is sorted alphabetically ignoring case, then by number: `5. apple`, `9. Apple`, `3. banana`, `1. Zebra`.
+  Lines equal in both (`7. apple`, `7. Apple`) are ordered by their bytes, so the result is deterministic.
+- Letters are compared by the code point of their upper-case form, not by the rules of a particular language
+  (`ё` goes after `я`, `é` after `z`). Bytes that are not valid UTF-8 go after all characters.
+- An invalid line stops the sort and its byte offset is reported. Empty lines are dropped, a BOM is removed.
+- The result is written to a temporary name and renamed only on success.
+
+## Measurements
+
+Intel Core i5-8600K (6 cores), 32 GB RAM, NVMe SSD, Windows 10, .NET 8.
+
+10 GB file (410,016,584 lines):
+
+| Stage | Time |
+|---|---|
+| Split into 40 runs | 1:30 |
+| Merge | 0:36 |
+| **Sort total** | **2:07** |
+| Sort and verification | 2:44 |
+
+Peak memory: 4.2 GB. Verification: sorted, same content as the input.
+
+**100 GB has not been tested.** The 10 GB test fits in RAM, so the operating system file cache very likely made
+it faster than a disk-bound run; do not extrapolate these times linearly.
+
+## Known limitations
+
+- A file that fits into a single chunk (up to 256 MB) is sorted on one thread.
