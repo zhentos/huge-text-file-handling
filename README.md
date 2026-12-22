@@ -73,12 +73,15 @@ External merge sort.
 2. **Merge.** All runs are merged with a loser tree (about log2(K) comparisons per line). Groups of runs are
    pre-merged on separate threads. If there are too many runs for one pass, intermediate passes are made.
 
-Lines are never turned into .NET strings: parsing and comparison work on raw UTF-8 bytes, and each record keeps
-the first 8 bytes of its text to settle most comparisons quickly.
+Lines are never turned into .NET strings: parsing and comparison work directly on UTF-8 bytes, and each record keeps
+the first 8 bytes of its upper-cased text to settle most comparisons quickly.
 
 ## Behaviour
 
-- Text is compared ordinally by UTF-8 bytes (so `Zebra` goes before `apple`), then by number.
+- Text is sorted alphabetically ignoring case, then by number: `5. apple`, `9. Apple`, `3. banana`, `1. Zebra`.
+  Lines equal in both (`7. apple`, `7. Apple`) are ordered by their bytes, so the result is deterministic.
+- Letters are compared by the code point of their upper-case form, not by the rules of a particular language
+  (`ё` goes after `я`, `é` after `z`). Bytes that are not valid UTF-8 go after all characters.
 - An invalid line stops the sort and its byte offset is reported. Empty lines are dropped, a BOM is removed.
 - The result is written to a temporary name and renamed only on success.
 
@@ -90,10 +93,10 @@ Intel Core i5-8600K (6 cores), 32 GB RAM, NVMe SSD, Windows 10, .NET 8.
 
 | Stage | Time |
 |---|---|
-| Split into 40 runs | 1:13 |
-| Merge | 0:32 |
-| **Sort total** | **1:45** |
-| Sort and verification | 2:05 |
+| Split into 40 runs | 1:30 |
+| Merge | 0:36 |
+| **Sort total** | **2:07** |
+| Sort and verification | 2:44 |
 
 Peak memory: 4.2 GB. Verification: sorted, same content as the input.
 

@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-
 namespace Sorting.Core;
 
 /// <summary>
@@ -8,7 +6,7 @@ namespace Sorting.Core;
 /// </summary>
 public struct LineRecord
 {
-    /// <summary>First 8 bytes of the text, big-endian, zero padded. Resolves most comparisons without touching the buffer.</summary>
+    /// <summary>First 8 bytes of the case-folded text, big-endian, zero padded. Resolves most comparisons without touching the buffer.</summary>
     public ulong Prefix;
     public ulong Number;
     /// <summary>Position of the line in the buffer.</summary>
@@ -43,18 +41,11 @@ public struct LineRecord
         return true;
     }
 
-    private static ulong ReadPrefix(ReadOnlySpan<byte> text)
-    {
-        if (text.Length >= 8) return BinaryPrimitives.ReadUInt64BigEndian(text);
-
-        ulong prefix = 0;
-        for (int i = 0; i < text.Length; i++) prefix |= (ulong)text[i] << (56 - 8 * i);
-        return prefix;
-    }
+    private static ulong ReadPrefix(ReadOnlySpan<byte> text) => TextOrder.Prefix(text);
 
     /// <summary>
-    /// Order: text (ordinal UTF-8 bytes, i.e. Unicode code point order), then number.
-    /// The raw line is the final tie breaker ("7. a" vs "007. a"), so the output is deterministic.
+    /// Order: text (alphabetical by Unicode code point, ignoring case), then number.
+    /// The raw line is the final tie breaker ("7. apple" vs "7. Apple"), so the output is deterministic.
     /// </summary>
     public static int Compare(in LineRecord a, byte[] aBuffer, in LineRecord b, byte[] bBuffer)
     {
@@ -62,7 +53,7 @@ public struct LineRecord
 
         var aText = new ReadOnlySpan<byte>(aBuffer, a.Start + a.TextOffset, a.Length - a.TextOffset);
         var bText = new ReadOnlySpan<byte>(bBuffer, b.Start + b.TextOffset, b.Length - b.TextOffset);
-        int result = aText.SequenceCompareTo(bText);
+        int result = TextOrder.Compare(aText, bText);
         if (result != 0) return result;
 
         if (a.Number != b.Number) return a.Number < b.Number ? -1 : 1;

@@ -38,7 +38,7 @@ public sealed class SorterTests : IDisposable
     {
         var random = new Random(42);
         // Shared prefixes longer than 8 bytes, non-ASCII, empty text and embedded ". " are all covered.
-        string[] texts = ["", "a", "ab", "Apple", "apple", "Something long A", "Something long B", "Something", "Ягода", "😀", "x. y", "a\0"];
+        string[] texts = ["", "a", "ab", "Apple", "apple", "Something long A", "Something long B", "Something", "Ягода", "ЯГОДА", "ягодка", "😀", "x. y", "a\0", "Zebra", "banana", "_x", "ſ", "Something LONG a"];
         var lines = Enumerable.Range(0, 3000)
             .Select(_ => $"{random.Next(0, 50)}. {texts[random.Next(texts.Length)]}")
             .ToList();
@@ -46,11 +46,33 @@ public sealed class SorterTests : IDisposable
         var result = SortText(string.Join('\n', lines),
             Options with { ChunkBytes = chunkBytes, MaxFanIn = fanIn, MergeThreads = mergeThreads });
 
+        var bytes = Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b));
         var expected = lines
-            .OrderBy(l => Encoding.UTF8.GetBytes(l[(l.IndexOf(' ') + 1)..]), Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b)))
-            .ThenBy(l => ulong.Parse(l[..l.IndexOf('.')]));
+            .OrderBy(l => Encoding.UTF8.GetBytes(UpperCase(l[(l.IndexOf(' ') + 1)..])), bytes)
+            .ThenBy(l => ulong.Parse(l[..l.IndexOf('.')]))
+            .ThenBy(l => Encoding.UTF8.GetBytes(l), bytes);
         Assert.Equal(string.Concat(expected.Select(l => l + "\n")), result);
         Assert.True(SortVerifier.Verify(In, Out).Success);
+    }
+
+    private static string UpperCase(string text) =>
+        string.Concat(text.EnumerateRunes().Select(r => Rune.ToUpperInvariant(r).ToString()));
+
+    [Fact]
+    public void SortsAlphabeticallyIgnoringCase()
+    {
+        // "Apple" and "apple" are the same string, so the number decides between them.
+        Assert.Equal("5. apple\n9. Apple\n3. banana\n1. Zebra\n2. ягода\n4. ЯГОДА\n",
+            SortText("4. ЯГОДА\n1. Zebra\n9. Apple\n3. banana\n5. apple\n2. ягода\n"));
+    }
+
+    [Fact]
+    public void OrdersBytesThatAreNotUtf8()
+    {
+        // Windows-1251 bytes: they must stay ordered by value, after valid characters.
+        File.WriteAllBytes(In, [.. "1. "u8, 0xE1, 10, .. "2. "u8, 0xE0, 10, .. "3. z\n"u8]);
+        ExternalSorter.Sort(Options with { ChunkBytes = 8 });
+        Assert.Equal((byte[])[.. "3. z\n2. "u8, 0xE0, 10, .. "1. "u8, 0xE1, 10], File.ReadAllBytes(Out));
     }
 
     [Fact]
